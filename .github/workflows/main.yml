@@ -4,9 +4,7 @@ name: Build MR PERFECT APK
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
-      - master
+    branches: [main, master]
 
 permissions:
   contents: read
@@ -16,38 +14,45 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Project
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Java 17
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Gradle 8.9
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Find Android Project
+      - name: Extract Source ZIP
         shell: bash
         run: |
-          PROJECT_DIR=$(find . -name settings.gradle -not -path '*/.gradle/*' | head -n 1)
-          if [ -z "$PROJECT_DIR" ]; then
-            echo "ERROR: settings.gradle not found"
+          mkdir -p source
+          ZIP=$(find . -maxdepth 1 -iname '*GITHUB-SOURCE*.zip' | head -n 1)
+          if [ -z "$ZIP" ]; then
+            echo "Source ZIP not found"
             exit 1
           fi
-          PROJECT_DIR=$(dirname "$PROJECT_DIR")
-          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
-          echo "Project found: $PROJECT_DIR"
-          ls -la "$PROJECT_DIR"
+          unzip -q "$ZIP" -d source
 
-      - name: Build Debug APK
+      - name: Find Project
+        shell: bash
         run: |
-          gradle --no-daemon \
-          -p "$PROJECT_DIR" \
-          :app:assembleDebug
+          FILE=$(find source -name settings.gradle -o -name settings.gradle.kts | head -n 1)
+          if [ -z "$FILE" ]; then
+            echo "Gradle project not found in ZIP"
+            find source -maxdepth 3 -type f
+            exit 1
+          fi
+          DIR=$(dirname "$FILE")
+          echo "PROJECT_DIR=$DIR" >> $GITHUB_ENV
+
+      - name: Build APK
+        run: gradle --no-daemon -p "$PROJECT_DIR" assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -55,4 +60,3 @@ jobs:
           name: MR-PERFECT-APK
           path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          retention-days: 14
